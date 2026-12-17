@@ -2,6 +2,7 @@ package br.com.bassi.tessera.ticket.service;
 
 import br.com.bassi.tessera.ticket.domain.ChaveIdempotencia;
 import br.com.bassi.tessera.ticket.domain.Pedido;
+import br.com.bassi.tessera.ticket.domain.enums.StatusPedido;
 import br.com.bassi.tessera.ticket.dto.PedidoResponse;
 import br.com.bassi.tessera.ticket.exception.ChaveIdempotenciaConcorrenteException;
 import br.com.bassi.tessera.ticket.exception.ChaveIdempotenciaReutilizadaException;
@@ -53,6 +54,37 @@ public class PedidoService {
 
         return pedidoRepository.findById(id)
                 .map(PedidoResponse::from)
+                .orElseThrow(() -> new RecursoNaoEncontradoException("Pedido não encontrado"));
+    }
+
+    @Transactional
+    public PedidoResponse confirmar(UUID id) {
+
+        var pedido = buscarParaAtualizar(id);
+
+        if (pedido.getStatus() != StatusPedido.CONFIRMADO) {
+            pedido.confirmar();
+        }
+
+        return PedidoResponse.from(pedido);
+    }
+
+    @Transactional
+    public PedidoResponse cancelar(UUID id) {
+
+        var pedido = buscarParaAtualizar(id);
+
+        if (pedido.getStatus() != StatusPedido.CANCELADO) {
+            pedido.cancelar();
+            loteRepository.devolverEstoque(pedido.getLote().getId(), pedido.getQuantidade());
+        }
+
+        return PedidoResponse.from(pedido);
+    }
+
+    private Pedido buscarParaAtualizar(UUID id) {
+
+        return pedidoRepository.buscarParaAtualizar(id)
                 .orElseThrow(() -> new RecursoNaoEncontradoException("Pedido não encontrado"));
     }
 

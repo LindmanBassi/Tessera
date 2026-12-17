@@ -32,4 +32,13 @@ public interface LoteRepository extends JpaRepository<Lote, UUID> {
                and l.quantidadeDisponivel >= :quantidade
             """)
     int baixarEstoqueSeDisponivel(UUID id, int quantidade);
+
+    @Modifying
+    @Query("""
+            update Lote l
+               set l.quantidadeDisponivel = l.quantidadeDisponivel + :quantidade,
+                   l.versao = l.versao + 1
+             where l.id = :id
+            """)
+    void devolverEstoque(UUID id, int quantidade);
 }
