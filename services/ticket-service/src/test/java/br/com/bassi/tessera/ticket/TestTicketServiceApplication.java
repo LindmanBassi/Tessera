@@ -1,4 +1,4 @@
-package bassi.dev.tessera.ticket;
+package br.com.bassi.tessera.ticket;
 
 import org.springframework.boot.SpringApplication;
 

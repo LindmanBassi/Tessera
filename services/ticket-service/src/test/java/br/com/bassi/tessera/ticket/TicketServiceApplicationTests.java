@@ -1,4 +1,4 @@
-package bassi.dev.tessera.ticket;
+package br.com.bassi.tessera.ticket;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
