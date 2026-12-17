@@ -4,10 +4,12 @@ import br.com.bassi.tessera.ticket.domain.ChaveIdempotencia;
 import br.com.bassi.tessera.ticket.domain.Evento;
 import br.com.bassi.tessera.ticket.domain.Lote;
 import br.com.bassi.tessera.ticket.domain.Pedido;
+import br.com.bassi.tessera.ticket.domain.enums.StatusPedido;
 import br.com.bassi.tessera.ticket.exception.ChaveIdempotenciaConcorrenteException;
 import br.com.bassi.tessera.ticket.exception.ChaveIdempotenciaReutilizadaException;
 import br.com.bassi.tessera.ticket.exception.EstoqueInsuficienteException;
 import br.com.bassi.tessera.ticket.exception.RecursoNaoEncontradoException;
+import br.com.bassi.tessera.ticket.exception.RegraNegocioException;
 import br.com.bassi.tessera.ticket.repository.ChaveIdempotenciaRepository;
 import br.com.bassi.tessera.ticket.repository.LoteRepository;
 import br.com.bassi.tessera.ticket.repository.PedidoRepository;
@@ -28,6 +30,7 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
@@ -184,6 +187,121 @@ class PedidoServiceTest {
             //Act & Assert
             var excecao = assertThrows(RecursoNaoEncontradoException.class, () -> pedidoService.buscar(pedidoId));
             assertEquals("Pedido não encontrado", excecao.getMessage());
+        }
+    }
+
+    private Pedido pedidoSalvo(UUID pedidoId) {
+        var pedido = new Pedido(pistaComId(), 2);
+        ReflectionTestUtils.setField(pedido, "id", pedidoId);
+        when(pedidoRepository.buscarParaAtualizar(pedidoId)).thenReturn(Optional.of(pedido));
+        return pedido;
+    }
+
+    @Nested
+    class confirmar {
+
+        @Test
+        @DisplayName("Deve confirmar o pedido sem mexer no estoque")
+        void deveConfirmarPedidoSemMexerNoEstoque() {
+
+            //Arrange
+            var pedidoId = UUID.randomUUID();
+            pedidoSalvo(pedidoId);
+
+            //Act
+            var response = pedidoService.confirmar(pedidoId);
+
+            //Assert
+            assertEquals(StatusPedido.CONFIRMADO, response.status());
+            verifyNoInteractions(loteRepository);
+        }
+
+        @Test
+        @DisplayName("Deve ignorar quando o pedido já estiver confirmado")
+        void deveIgnorarQuandoPedidoJaConfirmado() {
+
+            //Arrange
+            var pedidoId = UUID.randomUUID();
+            pedidoSalvo(pedidoId).confirmar();
+
+            //Act
+            var response = pedidoService.confirmar(pedidoId);
+
+            //Assert
+            assertEquals(StatusPedido.CONFIRMADO, response.status());
+        }
+
+        @Test
+        @DisplayName("Deve lançar exceção quando o pedido estiver cancelado")
+        void deveLancarExcecaoQuandoPedidoCancelado() {
+
+            //Arrange
+            var pedidoId = UUID.randomUUID();
+            pedidoSalvo(pedidoId).cancelar();
+
+            //Act & Assert
+            assertThrows(RegraNegocioException.class, () -> pedidoService.confirmar(pedidoId));
+        }
+
+        @Test
+        @DisplayName("Deve lançar exceção quando o pedido não existir")
+        void deveLancarExcecaoQuandoPedidoNaoExistir() {
+
+            //Arrange
+            var pedidoId = UUID.randomUUID();
+            when(pedidoRepository.buscarParaAtualizar(pedidoId)).thenReturn(Optional.empty());
+
+            //Act & Assert
+            assertThrows(RecursoNaoEncontradoException.class, () -> pedidoService.confirmar(pedidoId));
+        }
+    }
+
+    @Nested
+    class cancelar {
+
+        @Test
+        @DisplayName("Deve cancelar o pedido e devolver o estoque")
+        void deveCancelarPedidoEDevolverEstoque() {
+
+            //Arrange
+            var pedidoId = UUID.randomUUID();
+            pedidoSalvo(pedidoId);
+
+            //Act
+            var response = pedidoService.cancelar(pedidoId);
+
+            //Assert
+            assertEquals(StatusPedido.CANCELADO, response.status());
+            verify(loteRepository).devolverEstoque(LOTE_ID, 2);
+        }
+
+        @Test
+        @DisplayName("Não deve devolver o estoque de novo quando o pedido já estiver cancelado")
+        void naoDeveDevolverEstoqueQuandoPedidoJaCancelado() {
+
+            //Arrange
+            var pedidoId = UUID.randomUUID();
+            pedidoSalvo(pedidoId).cancelar();
+
+            //Act
+            var response = pedidoService.cancelar(pedidoId);
+
+            //Assert
+            assertEquals(StatusPedido.CANCELADO, response.status());
+            verify(loteRepository, never()).devolverEstoque(any(), anyInt());
+        }
+
+        @Test
+        @DisplayName("Deve lançar exceção e não devolver o estoque quando o pedido estiver confirmado")
+        void deveLancarExcecaoQuandoPedidoConfirmado() {
+
+            //Arrange
+            var pedidoId = UUID.randomUUID();
+            pedidoSalvo(pedidoId).confirmar();
+
+            //Act & Assert
+            assertThrows(RegraNegocioException.class, () -> pedidoService.cancelar(pedidoId));
+            verify(loteRepository, never()).devolverEstoque(any(), anyInt());
         }
     }
 }
