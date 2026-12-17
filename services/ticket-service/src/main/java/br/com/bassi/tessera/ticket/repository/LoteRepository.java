@@ -7,10 +7,13 @@ import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
 public interface LoteRepository extends JpaRepository<Lote, UUID> {
+
+    List<Lote> findByEventoIdOrderByPrecoAsc(UUID eventoId);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select l from Lote l where l.id = :id")

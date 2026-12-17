@@ -56,7 +56,7 @@ class PedidoServiceTest {
     }
 
     private Lote pistaComId() {
-        var show = new Evento("Show", "Arena", Instant.parse("2027-03-20T23:00:00Z"));
+        var show = new Evento("Show", "Arena", Instant.parse("2027-03-20T23:00:00Z"), Instant.parse("2026-12-01T00:00:00Z"));
         var lote = new Lote(show, "Pista", new BigDecimal("150.00"), 10);
         ReflectionTestUtils.setField(lote, "id", LOTE_ID);
         return lote;

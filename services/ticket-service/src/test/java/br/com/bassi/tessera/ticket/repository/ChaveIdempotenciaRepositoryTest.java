@@ -38,7 +38,7 @@ class ChaveIdempotenciaRepositoryTest {
 
     @BeforeEach
     void setUp() {
-        var show = em.persist(new Evento("Show", "Arena", Instant.parse("2027-03-20T23:00:00Z")));
+        var show = em.persist(new Evento("Show", "Arena", Instant.parse("2027-03-20T23:00:00Z"), Instant.parse("2026-12-01T00:00:00Z")));
         pista = em.persist(new Lote(show, "Pista", new BigDecimal("150.00"), 10));
     }
 
