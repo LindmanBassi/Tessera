@@ -12,7 +12,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class LoteTest {
 
-    private final Evento show = new Evento("Show", "Arena", Instant.parse("2027-03-20T23:00:00Z"));
+    private final Evento show = new Evento("Show", "Arena", Instant.parse("2027-03-20T23:00:00Z"), Instant.parse("2026-12-01T00:00:00Z"));
 
     private final Lote pista = new Lote(show, "Pista", new BigDecimal("150.00"), 10);
 
