@@ -5,6 +5,7 @@ import br.com.bassi.tessera.ticket.domain.Evento;
 import br.com.bassi.tessera.ticket.domain.Lote;
 import br.com.bassi.tessera.ticket.domain.Pedido;
 import br.com.bassi.tessera.ticket.domain.enums.StatusPedido;
+import br.com.bassi.tessera.ticket.dto.PedidoCriadoMensagem;
 import br.com.bassi.tessera.ticket.exception.ChaveIdempotenciaConcorrenteException;
 import br.com.bassi.tessera.ticket.exception.ChaveIdempotenciaReutilizadaException;
 import br.com.bassi.tessera.ticket.exception.EstoqueInsuficienteException;
@@ -18,8 +19,10 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.test.util.ReflectionTestUtils;
 
@@ -51,11 +54,14 @@ class PedidoServiceTest {
     @Mock
     private ChaveIdempotenciaRepository chaveIdempotenciaRepository;
 
+    @Mock
+    private ApplicationEventPublisher eventPublisher;
+
     private PedidoService pedidoService;
 
     @BeforeEach
     void setUp() {
-        pedidoService = new PedidoService(estrategiaEstoque, loteRepository, pedidoRepository, chaveIdempotenciaRepository);
+        pedidoService = new PedidoService(estrategiaEstoque, loteRepository, pedidoRepository, chaveIdempotenciaRepository, eventPublisher);
     }
 
     private Lote pistaComId() {
@@ -97,6 +103,26 @@ class PedidoServiceTest {
         }
 
         @Test
+        @DisplayName("Deve publicar o pedido criado com o valor total da compra")
+        void devePublicarPedidoCriadoComValorTotal() {
+
+            //Arrange
+            when(chaveIdempotenciaRepository.findByChave(CHAVE)).thenReturn(Optional.empty());
+            when(loteRepository.getReferenceById(LOTE_ID)).thenReturn(pistaComId());
+            when(pedidoRepository.saveAndFlush(any(Pedido.class))).thenAnswer(invocacao -> invocacao.getArgument(0));
+
+            //Act
+            pedidoService.comprar(CHAVE, LOTE_ID, 2);
+
+            //Assert
+            var captor = ArgumentCaptor.forClass(PedidoCriadoMensagem.class);
+            verify(eventPublisher).publishEvent(captor.capture());
+            assertEquals(LOTE_ID, captor.getValue().loteId());
+            assertEquals(2, captor.getValue().quantidade());
+            assertEquals(new BigDecimal("300.00"), captor.getValue().valorTotal());
+        }
+
+        @Test
         @DisplayName("Não deve salvar o pedido nem a chave quando o estoque for insuficiente")
         void naoDeveSalvarPedidoQuandoEstoqueInsuficiente() {
 
@@ -106,7 +132,7 @@ class PedidoServiceTest {
 
             //Act & Assert
             assertThrows(EstoqueInsuficienteException.class, () -> pedidoService.comprar(CHAVE, LOTE_ID, 2));
-            verifyNoInteractions(pedidoRepository);
+            verifyNoInteractions(pedidoRepository, eventPublisher);
             verify(chaveIdempotenciaRepository, never()).saveAndFlush(any());
         }
 
@@ -123,7 +149,7 @@ class PedidoServiceTest {
 
             //Assert
             assertEquals(chave.getPedido().getId(), response.id());
-            verifyNoInteractions(estrategiaEstoque, pedidoRepository);
+            verifyNoInteractions(estrategiaEstoque, pedidoRepository, eventPublisher);
         }
 
         @Test
