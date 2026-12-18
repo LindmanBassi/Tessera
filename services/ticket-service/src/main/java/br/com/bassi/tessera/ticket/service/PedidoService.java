@@ -3,6 +3,7 @@ package br.com.bassi.tessera.ticket.service;
 import br.com.bassi.tessera.ticket.domain.ChaveIdempotencia;
 import br.com.bassi.tessera.ticket.domain.Pedido;
 import br.com.bassi.tessera.ticket.domain.enums.StatusPedido;
+import br.com.bassi.tessera.ticket.dto.PedidoCriadoMensagem;
 import br.com.bassi.tessera.ticket.dto.PedidoResponse;
 import br.com.bassi.tessera.ticket.exception.ChaveIdempotenciaConcorrenteException;
 import br.com.bassi.tessera.ticket.exception.ChaveIdempotenciaReutilizadaException;
@@ -11,6 +12,7 @@ import br.com.bassi.tessera.ticket.repository.ChaveIdempotenciaRepository;
 import br.com.bassi.tessera.ticket.repository.LoteRepository;
 import br.com.bassi.tessera.ticket.repository.PedidoRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.resilience.annotation.Retryable;
@@ -27,6 +29,7 @@ public class PedidoService {
     private final LoteRepository loteRepository;
     private final PedidoRepository pedidoRepository;
     private final ChaveIdempotenciaRepository chaveIdempotenciaRepository;
+    private final ApplicationEventPublisher eventPublisher;
 
     @Retryable(includes = {OptimisticLockingFailureException.class, ChaveIdempotenciaConcorrenteException.class},
             maxRetries = 20, delay = 10, jitter = 5)
@@ -45,6 +48,7 @@ public class PedidoService {
         var pedido = pedidoRepository.saveAndFlush(new Pedido(lote, quantidade));
 
         registrarChave(chaveIdempotencia, pedido);
+        eventPublisher.publishEvent(PedidoCriadoMensagem.from(pedido));
 
         return PedidoResponse.from(pedido);
     }
