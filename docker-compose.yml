@@ -15,6 +15,22 @@ services:
       timeout: 3s
       retries: 10
 
+  postgres-pagamento:
+    image: postgres:18
+    environment:
+      POSTGRES_DB: pagamento
+      POSTGRES_USER: tessera
+      POSTGRES_PASSWORD: tessera
+    ports:
+      - "5433:5432"
+    volumes:
+      - postgres-pagamento-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U tessera -d pagamento"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
   rabbitmq:
     image: rabbitmq:4-management
     environment:
@@ -33,4 +49,5 @@ services:
 
 volumes:
   postgres-data:
+  postgres-pagamento-data:
   rabbitmq-data:

@@ -7,11 +7,15 @@ on:
     branches: [main]
 
 jobs:
-  ticket-service:
+  build:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        servico: [ticket-service, payment-service]
     defaults:
       run:
-        working-directory: services/ticket-service
+        working-directory: services/${{ matrix.servico }}
     steps:
       - uses: actions/checkout@v7
 
