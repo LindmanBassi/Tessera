@@ -13,7 +13,7 @@ public class OpenApiConfig {
         return new OpenAPI()
                 .info(new Info()
                         .title("Tessera - Ticket Service")
-                        .description("Venda de ingressos sem overselling: compra de pedidos com controle de estoque concorrente e idempotency key.")
-                        .version("v0.1"));
+                        .description("Venda de ingressos sem overselling: compra de pedidos com controle de estoque concorrente, idempotency key e confirmação assíncrona do pagamento.")
+                        .version("v0.2"));
     }
 }
