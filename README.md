@@ -7,6 +7,16 @@ Plataforma de venda de ingressos em microsserviços (Java 21 + Spring Boot 4).
 O problema central é não vender mais ingressos do que existem quando muita gente
 tenta comprar o mesmo lote ao mesmo tempo. O projeto implementa quatro estratégias
 de controle de estoque e testa cada uma com compras concorrentes contra um Postgres real.
+O pagamento é processado por outro serviço, de forma assíncrona, com uma saga sobre RabbitMQ.
+
+## Serviços
+
+| Serviço | Responsabilidade | Banco |
+|---|---|---|
+| `ticket-service` | eventos, lotes, estoque e pedidos (API REST) | Postgres `ticket` |
+| `payment-service` | processa o pagamento de cada pedido criado | Postgres `pagamento` |
+
+Cada serviço tem o próprio banco. Eles só conversam por mensagens no RabbitMQ.
 
 ## Estratégias de estoque
 
@@ -27,6 +37,54 @@ e faz uma query por compra; o lock pessimista serve quando é preciso ler e vali
 antes de gravar; o otimista funciona bem com pouca disputa, mas com muita gente no mesmo lote
 gasta várias tentativas.
 
+## Saga de pagamento
+
+A compra responde na hora com o pedido `AGUARDANDO_PAGAMENTO`. O pagamento acontece depois,
+no `payment-service`, e o pedido é confirmado ou cancelado quando a resposta volta.
+
+```mermaid
+sequenceDiagram
+    participant C as Cliente
+    participant T as ticket-service
+    participant R as RabbitMQ
+    participant P as payment-service
+
+    C->>T: POST /api/pedidos
+    T->>T: baixa o estoque e salva o pedido (AGUARDANDO_PAGAMENTO)
+    T-->>C: 201 Created
+    T->>R: pedido.criado (depois do commit)
+    R->>P: pedido.criado
+    P->>P: salva o pagamento (aprova até R$ 1000, recusa acima)
+    P->>R: pagamento.aprovado ou pagamento.recusado
+    R->>T: resultado do pagamento
+    alt aprovado
+        T->>T: pedido CONFIRMADO
+    else recusado
+        T->>T: pedido CANCELADO e estoque devolvido
+    end
+```
+
+| Exchange (topic) | Rota | Fila | Consumidor |
+|---|---|---|---|
+| `tessera.pedidos` | `pedido.criado` | `payment-service.pedido-criado` | payment-service |
+| `tessera.pagamentos` | `pagamento.*` | `ticket-service.pagamento-processado` | ticket-service |
+
+### Falhas tratadas
+
+- **Mensagem duplicada.** O RabbitMQ entrega pelo menos uma vez, então os consumidores são idempotentes:
+  o pagamento é único por pedido (`UNIQUE (pedido_id)`) e confirmar ou cancelar um pedido que já está
+  nesse status não faz nada. O pedido é lido com `SELECT ... FOR UPDATE`, então duas mensagens iguais
+  em paralelo não devolvem o estoque duas vezes.
+- **Erro passageiro.** O listener tenta de novo 3 vezes com backoff (500ms, 1s, 2s).
+- **Erro permanente.** JSON inválido ou regra de negócio violada (ex.: recusa de um pedido já confirmado)
+  não passa pelo retry e vai direto para a DLQ da fila (`*.dlq`).
+- **Publicação perdida.** O `pedido.criado` só é publicado depois do commit, então nunca sai mensagem de
+  um pedido que sofreu rollback. Se o RabbitMQ estiver fora do ar nesse momento, o pedido fica sem
+  resposta; uma rotina agendada cancela pedidos que passam de 15 minutos aguardando pagamento e devolve
+  o estoque. A garantia completa de entrega (outbox) está no roadmap.
+- **Aprovação depois da expiração.** Se o pagamento for aprovado depois que o pedido já expirou, a
+  confirmação é recusada e a mensagem vai para a DLQ. O estorno automático desse caso ainda não existe.
+
 ## Idempotência
 
 `POST /api/pedidos` exige o header `Idempotency-Key` (UUID). Se o cliente repetir a requisição
@@ -36,7 +94,7 @@ constraint `UNIQUE`, e vale por 24h. Uma rotina agendada apaga as chaves vencida
 
 Reusar a chave com outro lote ou outra quantidade retorna `422`.
 
-## Endpoints
+## Endpoints (ticket-service)
 
 | Método | Rota | Descrição |
 |---|---|---|
@@ -44,7 +102,7 @@ Reusar a chave com outro lote ou outra quantidade retorna `422`.
 | GET | `/api/eventos/{id}` | busca o evento com seus lotes |
 | POST | `/api/eventos/{id}/lotes` | cria um lote no evento |
 | POST | `/api/pedidos` | compra ingressos (de 1 a 6 por pedido) |
-| GET | `/api/pedidos/{id}` | busca um pedido |
+| GET | `/api/pedidos/{id}` | busca um pedido e o status do pagamento |
 
 Erros seguem o formato Problem Details (RFC 9457). A documentação completa fica no Swagger:
 `http://localhost:8080/swagger-ui/index.html`.
@@ -61,6 +119,9 @@ POST /api/eventos/{eventoId}/lotes
 POST /api/pedidos
 Idempotency-Key: 0f8c6b1e-2d4a-4c1b-9a7e-5b3d2c1a0f9e
 { "loteId": "{loteId}", "quantidade": 2 }
+
+GET /api/pedidos/{pedidoId}
+→ "status": "CONFIRMADO"
 ```
 
 ## Como rodar
@@ -69,32 +130,46 @@ Pré-requisitos: Java 21 e Docker.
 
 ```bash
 docker compose up -d
+```
+
+Em um terminal:
+
+```bash
 cd services/ticket-service
 ./mvnw spring-boot:run
 ```
 
-Para rodar sem o docker compose, usando um Postgres do Testcontainers:
+Em outro:
 
 ```bash
-cd services/ticket-service
-./mvnw spring-boot:test-run
+cd services/payment-service
+./mvnw spring-boot:run
 ```
 
-Testes (unitários, integração e concorrência):
+| O quê | Endereço |
+|---|---|
+| ticket-service | `http://localhost:8080` |
+| payment-service | `http://localhost:8082` |
+| Painel do RabbitMQ | `http://localhost:15672` (usuário e senha `tessera`) |
+
+Para subir um serviço sozinho, sem o docker compose, `./mvnw spring-boot:test-run` cria
+Postgres e RabbitMQ com Testcontainers. Nesse modo cada serviço tem o próprio RabbitMQ,
+então eles não conversam entre si.
+
+Testes (unitários, integração e concorrência), em cada serviço:
 
 ```bash
-cd services/ticket-service
 ./mvnw verify
 ```
 
 ## Stack
 
-Java 21, Spring Boot 4, Spring Data JPA, PostgreSQL 18, Flyway, Bean Validation,
-springdoc-openapi, JUnit 5, Mockito, Testcontainers e GitHub Actions.
+Java 21, Spring Boot 4, Spring Data JPA, PostgreSQL 18, Flyway, RabbitMQ (Spring AMQP),
+Bean Validation, springdoc-openapi, JUnit 5, Mockito, Awaitility, Testcontainers e GitHub Actions.
 
 ## Roadmap
 
 - [x] v0.1 Núcleo de concorrência (Postgres, Flyway, idempotência, Testcontainers, CI, OpenAPI)
-- [ ] v0.2 Saga de pagamento com RabbitMQ
+- [x] v0.2 Saga de pagamento com RabbitMQ (payment-service, retry, DLQ, expiração de pedidos)
 - [ ] v0.3 Notificações, QR code e check-in
 - [ ] v1.0 Redis, assentos, gateway com JWT, outbox
