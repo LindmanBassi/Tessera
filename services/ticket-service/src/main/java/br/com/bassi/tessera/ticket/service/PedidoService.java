@@ -79,11 +79,26 @@ public class PedidoService {
         var pedido = buscarParaAtualizar(id);
 
         if (pedido.getStatus() != StatusPedido.CANCELADO) {
-            pedido.cancelar();
-            loteRepository.devolverEstoque(pedido.getLote().getId(), pedido.getQuantidade());
+            cancelarEDevolverEstoque(pedido);
         }
 
         return PedidoResponse.from(pedido);
+    }
+
+    @Transactional
+    public void expirar(UUID id) {
+
+        var pedido = buscarParaAtualizar(id);
+
+        if (pedido.getStatus() == StatusPedido.AGUARDANDO_PAGAMENTO) {
+            cancelarEDevolverEstoque(pedido);
+        }
+    }
+
+    private void cancelarEDevolverEstoque(Pedido pedido) {
+
+        pedido.cancelar();
+        loteRepository.devolverEstoque(pedido.getLote().getId(), pedido.getQuantidade());
     }
 
     private Pedido buscarParaAtualizar(UUID id) {

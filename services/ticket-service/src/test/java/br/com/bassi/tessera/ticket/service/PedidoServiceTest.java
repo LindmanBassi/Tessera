@@ -330,4 +330,56 @@ class PedidoServiceTest {
             verify(loteRepository, never()).devolverEstoque(any(), anyInt());
         }
     }
+
+    @Nested
+    class expirar {
+
+        @Test
+        @DisplayName("Deve cancelar e devolver o estoque quando o pedido ainda estiver aguardando pagamento")
+        void deveCancelarQuandoAguardandoPagamento() {
+
+            //Arrange
+            var pedidoId = UUID.randomUUID();
+            var pedido = pedidoSalvo(pedidoId);
+
+            //Act
+            pedidoService.expirar(pedidoId);
+
+            //Assert
+            assertEquals(StatusPedido.CANCELADO, pedido.getStatus());
+            verify(loteRepository).devolverEstoque(LOTE_ID, 2);
+        }
+
+        @Test
+        @DisplayName("Não deve mexer no pedido quando o pagamento já tiver sido confirmado")
+        void naoDeveMexerQuandoPedidoConfirmado() {
+
+            //Arrange
+            var pedidoId = UUID.randomUUID();
+            var pedido = pedidoSalvo(pedidoId);
+            pedido.confirmar();
+
+            //Act
+            pedidoService.expirar(pedidoId);
+
+            //Assert
+            assertEquals(StatusPedido.CONFIRMADO, pedido.getStatus());
+            verify(loteRepository, never()).devolverEstoque(any(), anyInt());
+        }
+
+        @Test
+        @DisplayName("Não deve devolver o estoque de novo quando o pedido já estiver cancelado")
+        void naoDeveDevolverEstoqueQuandoPedidoJaCancelado() {
+
+            //Arrange
+            var pedidoId = UUID.randomUUID();
+            pedidoSalvo(pedidoId).cancelar();
+
+            //Act
+            pedidoService.expirar(pedidoId);
+
+            //Assert
+            verify(loteRepository, never()).devolverEstoque(any(), anyInt());
+        }
+    }
 }
